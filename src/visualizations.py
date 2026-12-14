@@ -14,7 +14,6 @@ from .capm import rolling_beta
 from .risk_metrics import drawdown_series
 from .utils import ensure_directory
 
-
 COLOR_SEQUENCE = ["#2563EB", "#0F766E", "#F59E0B", "#DC2626", "#7C3AED", "#475569"]
 PLOTLY_TEMPLATE = "plotly_white"
 

@@ -2,11 +2,17 @@
 
 from __future__ import annotations
 
+from html import escape
+
 import pandas as pd
 import streamlit as st
 
 from src.capm import build_capm_table, build_projection_table
-from src.data_loader import calculate_daily_returns, fetch_risk_free_rate, load_price_data
+from src.data_loader import (
+    calculate_daily_returns,
+    fetch_risk_free_rate,
+    load_price_data,
+)
 from src.risk_metrics import (
     annualized_return,
     build_risk_metrics_table,
@@ -33,7 +39,6 @@ from src.visualizations import (
     risk_return_scatter_figure,
     rolling_beta_figure,
 )
-
 
 st.set_page_config(
     page_title="Equity CAPM Research Dashboard",
@@ -133,7 +138,7 @@ def metric_card(label: str, value: str, detail: str) -> str:
     return f"""
     <div class="metric-card">
         <div class="metric-label">{label}</div>
-        <div class="metric-value">{value}</div>
+        <div class="metric-value">{escape(str(value))}</div>
         <div class="metric-detail">{detail}</div>
     </div>
     """
@@ -255,8 +260,11 @@ try:
             capm_results=capm_results,
             horizon_months=horizon_months,
         )
-except Exception as exc:
+except (ValueError, KeyError, ArithmeticError) as exc:
     st.error(f"Analysis could not be completed: {exc}")
+    st.stop()
+except Exception:  # noqa: BLE001 - keep provider internals out of the browser
+    st.error("Could not load the analysis. Check the ticker symbols and try again.")
     st.stop()
 
 if price_data.missing_tickers:
@@ -267,16 +275,18 @@ if price_data.missing_tickers:
 
 best_sharpe = risk_metrics.sort_values("Sharpe Ratio", ascending=False).iloc[0]
 highest_beta = capm_results.sort_values("Beta", ascending=False).iloc[0]
-largest_gap = capm_results.assign(abs_gap=capm_results["Actual Minus CAPM"].abs()).sort_values(
-    "abs_gap", ascending=False
-).iloc[0]
+largest_gap = (
+    capm_results.assign(abs_gap=capm_results["Actual Minus CAPM"].abs())
+    .sort_values("abs_gap", ascending=False)
+    .iloc[0]
+)
 
 st.subheader("Executive Summary")
 summary_cols = st.columns(4)
 summary_cols[0].markdown(
     metric_card(
         "Best Sharpe Ratio",
-        best_sharpe["Ticker"],
+        best_sharpe["Ticker"] if pd.notna(best_sharpe["Sharpe Ratio"]) else "N/A",
         f"Sharpe {format_number(best_sharpe['Sharpe Ratio'])}",
     ),
     unsafe_allow_html=True,
@@ -284,7 +294,7 @@ summary_cols[0].markdown(
 summary_cols[1].markdown(
     metric_card(
         "Highest Beta",
-        highest_beta["Ticker"],
+        highest_beta["Ticker"] if pd.notna(highest_beta["Beta"]) else "N/A",
         f"Beta {format_number(highest_beta['Beta'])}",
     ),
     unsafe_allow_html=True,
@@ -301,9 +311,11 @@ summary_cols[3].markdown(
     metric_card(
         "Risk-Free Rate",
         format_percent(risk_free_rate),
-        "Treasury proxy"
-        if risk_free_info and not risk_free_info.used_fallback
-        else "Manual assumption",
+        (
+            "Treasury proxy"
+            if risk_free_info and not risk_free_info.used_fallback
+            else "Manual assumption"
+        ),
     ),
     unsafe_allow_html=True,
 )
@@ -311,7 +323,7 @@ summary_cols[3].markdown(
 st.caption(
     f"Analysis window: {prices.index.min().date()} to {prices.index.max().date()} "
     f"({len(returns):,} aligned trading days). Largest actual-vs-CAPM gap: "
-    f"{largest_gap['Ticker']} at {format_percent(largest_gap['Actual Minus CAPM'])}."
+    f"{largest_gap['Ticker'] if pd.notna(largest_gap['Actual Minus CAPM']) else 'N/A'} at {format_percent(largest_gap['Actual Minus CAPM'])}."
 )
 
 if risk_free_info is not None:
@@ -388,6 +400,10 @@ with projection_tab:
         """,
         unsafe_allow_html=True,
     )
+    if projections["CAPM-Implied Projected Price"].isna().any():
+        st.warning(
+            "Some projections are unavailable. Check market variance, positive prices and annual returns of at least −100%."
+        )
     projection_percent_cols = [
         "CAPM Expected Annual Return",
         "Expected Percent Change",
@@ -417,7 +433,9 @@ with methodology_tab:
 
         Beta is calculated manually from historical daily returns as covariance between
         a stock and the benchmark divided by benchmark variance. I also include a
-        simple market-model regression beta, annualized alpha, and R-squared to show
+        regression of daily stock excess returns on market excess returns. Alpha
+        is the intercept multiplied by 252. Both series subtract the same constant
+        daily equivalent of the annual risk-free assumption. R-squared shows
         how much of each stock's return variation is explained by the benchmark.
 
         CAPM expected return is calculated as:

@@ -8,9 +8,7 @@ import pandas as pd
 from .utils import TRADING_DAYS_PER_YEAR
 
 
-def annualized_return(
-    returns: pd.Series, trading_days: int = TRADING_DAYS_PER_YEAR
-) -> float:
+def annualized_return(returns: pd.Series, trading_days: int = TRADING_DAYS_PER_YEAR) -> float:
     """Calculate geometric annualized return from periodic returns."""
     clean = returns.dropna()
     if clean.empty:
@@ -19,9 +17,7 @@ def annualized_return(
     return float(cumulative_growth ** (trading_days / len(clean)) - 1)
 
 
-def annualized_volatility(
-    returns: pd.Series, trading_days: int = TRADING_DAYS_PER_YEAR
-) -> float:
+def annualized_volatility(returns: pd.Series, trading_days: int = TRADING_DAYS_PER_YEAR) -> float:
     """Calculate annualized volatility from daily returns."""
     clean = returns.dropna()
     if clean.empty:
@@ -44,16 +40,24 @@ def sharpe_ratio(
 ) -> float:
     """Calculate a simple annualized Sharpe ratio."""
     volatility = annualized_volatility(returns, trading_days)
-    if pd.isna(volatility) or volatility == 0:
+    if returns.nunique() < 2 or pd.isna(volatility) or volatility == 0:
         return np.nan
-    return float((annualized_return(returns, trading_days) - risk_free_rate) / volatility)
+    daily_rate = daily_risk_free_rate(risk_free_rate, trading_days)
+    return float((returns.mean() - daily_rate) * trading_days / volatility)
+
+
+def daily_risk_free_rate(rate: float, trading_days: int) -> float:
+    """Convert an effective annual rate to its constant daily equivalent."""
+    if trading_days <= 0 or not np.isfinite(rate) or rate <= -1:
+        raise ValueError("Require positive trading days and a finite rate above -100%.")
+    return float(np.expm1(np.log1p(rate) / trading_days))
 
 
 def drawdown_series(returns: pd.Series) -> pd.Series:
     """Return the drawdown path from a return series."""
     clean = returns.dropna()
     wealth_index = (1 + clean).cumprod()
-    running_peak = wealth_index.cummax()
+    running_peak = wealth_index.cummax().clip(lower=1.0)
     return wealth_index / running_peak - 1
 
 
@@ -71,9 +75,13 @@ def rolling_return(
     trading_days: int = TRADING_DAYS_PER_YEAR,
 ) -> pd.Series:
     """Calculate rolling annualized return over a specified daily window."""
-    return (1 + returns).rolling(window).apply(
-        lambda values: values.prod() ** (trading_days / window) - 1,
-        raw=True,
+    return (
+        (1 + returns)
+        .rolling(window)
+        .apply(
+            lambda values: values.prod() ** (trading_days / window) - 1,
+            raw=True,
+        )
     )
 
 
@@ -110,4 +118,3 @@ def build_risk_metrics_table(
 def correlation_matrix(returns: pd.DataFrame) -> pd.DataFrame:
     """Return a correlation matrix for stock and benchmark returns."""
     return returns.dropna().corr()
-

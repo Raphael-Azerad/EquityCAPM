@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import os
-from pathlib import Path
 import sys
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 os.environ.setdefault("MPLCONFIGDIR", str(ROOT / ".matplotlib-cache"))
@@ -13,9 +13,22 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from src.capm import build_capm_table, build_projection_table
-from src.data_loader import calculate_daily_returns, fetch_risk_free_rate, load_price_data
-from src.risk_metrics import annualized_return, build_risk_metrics_table, correlation_matrix
-from src.utils import DEFAULT_BENCHMARK, DEFAULT_TICKERS, default_date_range, ensure_directory
+from src.data_loader import (
+    calculate_daily_returns,
+    fetch_risk_free_rate,
+    load_price_data,
+)
+from src.risk_metrics import (
+    annualized_return,
+    build_risk_metrics_table,
+    correlation_matrix,
+)
+from src.utils import (
+    DEFAULT_BENCHMARK,
+    DEFAULT_TICKERS,
+    default_date_range,
+    ensure_directory,
+)
 from src.visualizations import save_static_charts
 
 

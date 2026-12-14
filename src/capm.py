@@ -5,13 +5,11 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from .risk_metrics import annualized_return
+from .risk_metrics import annualized_return, daily_risk_free_rate
 from .utils import TRADING_DAYS_PER_YEAR
 
 
-def calculate_beta_covariance(
-    stock_returns: pd.Series, benchmark_returns: pd.Series
-) -> float:
+def calculate_beta_covariance(stock_returns: pd.Series, benchmark_returns: pd.Series) -> float:
     """Calculate beta as covariance(stock, market) divided by variance(market)."""
     aligned = pd.concat([stock_returns, benchmark_returns], axis=1).dropna()
     if len(aligned) < 2:
@@ -19,7 +17,7 @@ def calculate_beta_covariance(
     stock = aligned.iloc[:, 0]
     benchmark = aligned.iloc[:, 1]
     benchmark_variance = benchmark.var(ddof=1)
-    if benchmark_variance == 0 or pd.isna(benchmark_variance):
+    if benchmark.nunique() < 2 or benchmark_variance == 0 or pd.isna(benchmark_variance):
         return np.nan
     return float(stock.cov(benchmark) / benchmark_variance)
 
@@ -28,14 +26,18 @@ def regression_statistics(
     stock_returns: pd.Series,
     benchmark_returns: pd.Series,
     trading_days: int = TRADING_DAYS_PER_YEAR,
+    risk_free_rate: float = 0.0,
 ) -> dict[str, float]:
     """Estimate market-model beta, alpha, and R-squared using daily returns."""
     aligned = pd.concat([stock_returns, benchmark_returns], axis=1).dropna()
-    if len(aligned) < 3:
+    if len(aligned) < 3 or aligned.iloc[:, 1].nunique() < 2:
         return {"Regression Beta": np.nan, "Annualized Alpha": np.nan, "R-Squared": np.nan}
 
     y = aligned.iloc[:, 0].to_numpy(dtype=float)
     x = aligned.iloc[:, 1].to_numpy(dtype=float)
+    daily_rate = daily_risk_free_rate(risk_free_rate, trading_days)
+    x = x - daily_rate
+    y = y - daily_rate
     slope, intercept = np.polyfit(x, y, deg=1)
     fitted = intercept + slope * x
     residual_sum_squares = np.sum((y - fitted) ** 2)
@@ -68,18 +70,22 @@ def build_capm_table(
 
     for ticker in stock_returns.columns:
         beta = calculate_beta_covariance(stock_returns[ticker], benchmark_returns)
-        regression = regression_statistics(stock_returns[ticker], benchmark_returns)
+        regression = regression_statistics(
+            stock_returns[ticker], benchmark_returns, risk_free_rate=risk_free_rate
+        )
+        paired = pd.concat([stock_returns[ticker], benchmark_returns], axis=1).dropna()
         capm_expected = calculate_capm_expected_return(
             beta=beta,
             risk_free_rate=risk_free_rate,
             market_return=market_return,
         )
-        actual_return = annualized_return(stock_returns[ticker])
+        actual_return = annualized_return(paired.iloc[:, 0])
 
         rows.append(
             {
                 "Ticker": ticker,
                 "Beta": beta,
+                "Paired Days": len(paired),
                 "Regression Beta": regression["Regression Beta"],
                 "Annualized Alpha": regression["Annualized Alpha"],
                 "R-Squared": regression["R-Squared"],
@@ -106,7 +112,9 @@ def rolling_beta(
     benchmark = aligned.iloc[:, 1]
     rolling_covariance = stock.rolling(window).cov(benchmark)
     rolling_variance = benchmark.rolling(window).var()
-    return rolling_covariance / rolling_variance
+    return rolling_covariance / rolling_variance.where(
+        benchmark.rolling(window).max() > benchmark.rolling(window).min()
+    )
 
 
 def build_projection_table(
@@ -122,20 +130,23 @@ def build_projection_table(
         ticker = row["Ticker"]
         current_price = float(latest_prices.loc[ticker])
         capm_return = float(row["CAPM Expected Return"])
-        projected_price = current_price * ((1 + capm_return) ** fraction_of_year)
+        projected_price = (
+            current_price * ((1 + capm_return) ** fraction_of_year)
+            if np.isfinite(capm_return) and capm_return >= -1 and current_price > 0
+            else np.nan
+        )
         expected_change = projected_price / current_price - 1
         rows.append(
             {
                 "Ticker": ticker,
                 "Current Price": current_price,
                 "CAPM Expected Annual Return": capm_return,
-                "Projection Horizon": f"{horizon_months} month"
-                if horizon_months == 1
-                else f"{horizon_months} months",
+                "Projection Horizon": (
+                    f"{horizon_months} month" if horizon_months == 1 else f"{horizon_months} months"
+                ),
                 "CAPM-Implied Projected Price": projected_price,
                 "Expected Percent Change": expected_change,
             }
         )
 
     return pd.DataFrame(rows)
-

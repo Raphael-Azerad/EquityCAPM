@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
+import re
+from collections.abc import Iterable
 from datetime import date, timedelta
 from pathlib import Path
-import re
-from typing import Iterable
 
 import pandas as pd
-
 
 DEFAULT_TICKERS = ["WMT", "JPM", "ABNB", "LMT"]
 DEFAULT_BENCHMARK = "SPY"
@@ -46,21 +45,21 @@ def ensure_directory(path: str | Path) -> Path:
     return directory
 
 
-def format_percent(value: float | int | None, digits: int = 2) -> str:
+def format_percent(value: float | None, digits: int = 2) -> str:
     """Format a decimal return as a human-readable percentage."""
     if value is None or pd.isna(value):
         return "N/A"
     return f"{value * 100:.{digits}f}%"
 
 
-def format_number(value: float | int | None, digits: int = 2) -> str:
+def format_number(value: float | None, digits: int = 2) -> str:
     """Format a numeric value with a fixed number of decimals."""
     if value is None or pd.isna(value):
         return "N/A"
     return f"{value:.{digits}f}"
 
 
-def format_currency(value: float | int | None, digits: int = 2) -> str:
+def format_currency(value: float | None, digits: int = 2) -> str:
     """Format a value as a US dollar amount."""
     if value is None or pd.isna(value):
         return "N/A"

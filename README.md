@@ -12,16 +12,11 @@ A Streamlit dashboard for comparing public equities through CAPM, beta, realized
   <img src="assets/screenshots/dashboard_overview.svg" alt="Equity CAPM Research Dashboard screenshot" width="900">
 </p>
 
-## Key Findings
+## Reading the estimates
 
-Using the default analysis window and ticker set, the dashboard highlights four different risk profiles:
+Each stock uses its own paired benchmark days. Regression alpha is the daily intercept of stock excess returns on benchmark excess returns multiplied by 252. The annual risk-free input is held constant over the sample and converted to an effective daily rate. This is a simplifying assumption, not a historical rate series. Sharpe uses arithmetic daily excess and sample deviation scaled by √252. Realized annual return remains geometric. The realized minus CAPM spread is descriptive and differs from regression alpha.
 
-- **Walmart (WMT)** had the strongest risk-adjusted result in the sample, with a Sharpe ratio of **0.82** and realized annualized return of about **21.3%**.
-- **Airbnb (ABNB)** had the highest beta at **1.55**, but its realized annualized return was about **-1.6%**, leaving the largest negative gap versus its CAPM-implied expected return.
-- **JPMorgan Chase (JPM)** tracked the market more closely than the other names, with beta near **0.90** and the highest benchmark correlation in the group.
-- **Lockheed Martin (LMT)** had the lowest beta at **0.24**, showing a more defensive relationship to the benchmark over the sample period.
-
-These findings are not investment recommendations. They show how the same CAPM framework can separate market sensitivity, realized performance, and risk-adjusted behavior across different companies.
+Drawdown starts at unit wealth. A constant market has undefined beta. Archived screenshots and sample exports predate these conventions. Regenerate results for the chosen dates.
 
 ## What The Dashboard Does
 
@@ -132,3 +127,16 @@ This project is for research and education only. It is not investment advice. CA
 ## Author
 
 Raphael Azerad
+
+The ^IRX feed is interpreted in percentage points, including quotes below one. It is a short-term proxy used as an effective annual assumption, without a bill discount-to-yield conversion.
+
+## Offline verification
+
+From the repository root in a fresh Python 3.12 environment, install the tested direct versions and run the suite. Installation requires network access. The dashboard test uses synthetic inputs or bundled examples and checks Streamlit rendering without live quotes.
+
+```bash
+python -m pip install -c constraints-tested.txt -r requirements.txt
+python -m pytest -q
+```
+
+The constraints file pins direct dependencies only. It is not a full environment lock.

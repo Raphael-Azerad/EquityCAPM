@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
-from typing import Iterable
+from datetime import UTC, date, datetime, timedelta
+from math import isfinite
 
 import pandas as pd
 import yfinance as yf
@@ -108,13 +109,13 @@ def load_price_data(
 
     usable_stocks = [ticker for ticker in stock_tickers if ticker in selected.columns]
     missing.extend([ticker for ticker in stock_tickers if ticker not in usable_stocks])
-    selected_columns = [*usable_stocks, benchmark]
+    if not usable_stocks or benchmark not in selected.columns:
+        raise ValueError("Need at least one usable equity and a benchmark.")
+    selected_columns = list(dict.fromkeys([*usable_stocks, benchmark]))
     selected = selected[selected_columns].dropna(how="any")
 
     if selected.empty or len(selected) < 30:
-        raise ValueError(
-            "Not enough aligned observations were available after cleaning the data."
-        )
+        raise ValueError("Not enough aligned observations were available after cleaning the data.")
 
     return PriceData(
         prices=selected,
@@ -138,9 +139,9 @@ def fetch_risk_free_rate(default_rate: float = DEFAULT_MANUAL_RISK_FREE_RATE) ->
         if isinstance(close, pd.DataFrame):
             close = close.squeeze("columns")
         latest_value = float(close.iloc[-1])
-        if latest_value <= 0:
-            raise ValueError("Treasury proxy returned a non-positive value.")
-        rate = latest_value / 100 if latest_value > 1 else latest_value
+        if not isfinite(latest_value) or latest_value <= -100:
+            raise ValueError("Invalid Treasury percentage quote.")
+        rate = latest_value / 100
         as_of = close.index[-1].strftime("%Y-%m-%d")
         return RiskFreeRate(
             rate=rate,
@@ -148,10 +149,10 @@ def fetch_risk_free_rate(default_rate: float = DEFAULT_MANUAL_RISK_FREE_RATE) ->
             as_of=as_of,
             used_fallback=False,
         )
-    except Exception:
+    except Exception:  # noqa: BLE001 - third-party failures use a labeled fallback
         return RiskFreeRate(
             rate=default_rate,
             source="Manual fallback assumption",
-            as_of=datetime.utcnow().strftime("%Y-%m-%d"),
+            as_of=datetime.now(UTC).strftime("%Y-%m-%d"),
             used_fallback=True,
         )
